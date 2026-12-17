@@ -1,5 +1,5 @@
 # Dashboard Interactivo Shiny — ENA Perú 2015-2025 (Orientación al Mercado Agrícola)
-# Autores: A. B. Flores Suaña, H. Capia Tintaya, D. C. Lopez Pajsi (FINESI — UNA Puno)
+# Autores: A. B. Flores Suaña, H. Capia Tintaya (FINESI — UNA Puno)
 # Autocontenido (< 5 MB en app/data) y listo para publicar en Posit Connect Cloud.
 
 suppressPackageStartupMessages({
@@ -33,6 +33,7 @@ d_sh_co <- leer_csv("50_tabla_shap_global_completo.csv")
 d_sh_rg <- leer_csv("50_tabla_shap_por_region_ex_ante.csv")
 d_sh_loc <- leer_csv("50_tabla_shap_casos_locales.csv")
 d_sub <- leer_csv("60_tabla_subgrupos_test2025.csv")
+d_topk <- leer_csv("61_tabla_topk_test2025.csv")
 
 geojson_pe <- jsonlite::read_json(
   "data/peru_departamental_simple.geojson",
@@ -97,7 +98,7 @@ badge_cell <- function(val) {
   v <- as.character(val)
   cls <- if (grepl("^Sí|^OK", v)) {
     "pill-ok"
-  } else if (grepl("^Empate|^No", v)) {
+  } else if (grepl("^Sin dif|^Empate|^No", v)) {
     "pill-muted"
   } else {
     "pill-info"
@@ -545,10 +546,10 @@ ui <- bslib::page_navbar(
       shiny::div(
         class = "insight-bar",
         shiny::strong("Qué muestra este panel (Test 2025): "),
-        "LightGBM (0.8461) y XGBoost (0.8455) empatan y superan claramente al modelo lineal ",
-        "ElasticNet (+0.0404 ROC-AUC en Ex-Ante; +0.0841 en Completo). La calibración de Platt ",
-        "logra probabilidades muy precisas (error medio ECE de 1.39 % en Ex-Ante y 0.93 % ",
-        "en Completo)."
+        "LightGBM (0.8461) y XGBoost (0.8455) no difieren significativamente y superan claramente al ",
+        "modelo lineal ElasticNet (+0.0404 ROC-AUC en Ex-Ante; +0.0841 en Completo). La calibración ",
+        "de Platt logra ECE-10 < 2 % (1.39 % en Ex-Ante y 0.93 % en Completo), y al priorizar el ",
+        "20 % superior de cultivos predichos LightGBM Ex-Ante alcanza 91.2 % de precisión."
       ),
       bslib::layout_columns(
         col_widths = c(6, 6),
@@ -576,6 +577,7 @@ ui <- bslib::page_navbar(
         bslib::card_header("Métricas Ponderadas y Contrastes Pareados (Test 2025)"),
         bslib::navset_card_tab(
           bslib::nav_panel("Métricas Test 2025", reactable::reactableOutput("tab_metricas")),
+          bslib::nav_panel("Focalización Top-k (PP 0121)", reactable::reactableOutput("tab_topk")),
           bslib::nav_panel("Contrastes Pareados UPM", reactable::reactableOutput("tab_pareadas")),
           bslib::nav_panel("Delta Sensibilidad 2023", reactable::reactableOutput("tab_delta_sens"))
         )
@@ -780,7 +782,9 @@ ui <- bslib::page_navbar(
         shiny::downloadButton("dl_shap", "TreeSHAP Ex-Ante (.csv)",
                               class = "btn-outline-success"),
         shiny::downloadButton("dl_sub", "Desempeño por Subgrupos (.csv)",
-                              class = "btn-outline-secondary")
+                              class = "btn-outline-secondary"),
+        shiny::downloadButton("dl_topk", "Focalización Top-k (.csv)",
+                              class = "btn-outline-dark")
       )
     ),
     bslib::card(
@@ -790,11 +794,14 @@ ui <- bslib::page_navbar(
           "Acerca del Estudio",
           shiny::div(
             class = "p-3",
-            shiny::h5("Predicción Ex-Ante de la Orientación al Mercado Agrícola en el Perú"),
+            shiny::h5(
+              "Predicción ex ante de la orientación al mercado de cultivos agrícolas en el Perú ",
+              "mediante modelos de Gradient Boosting e interpretabilidad con TreeSHAP"
+            ),
             shiny::p(
               shiny::strong("Autores: "),
-              "Anderson Brian Flores Suaña, Harrison Capia Tintaya y ",
-              "Danny Christian Lopez Pajsi — FINESI, Universidad Nacional del Altiplano de Puno."
+              "Anderson Brian Flores Suaña y Harrison Capia Tintaya ",
+              "— FINESI, Universidad Nacional del Altiplano."
             ),
             shiny::p(
               shiny::strong("Fuente oficial: "),
@@ -1226,6 +1233,36 @@ server <- function(input, output, session) {
     )
   })
 
+  output$tab_topk <- reactable::renderReactable({
+    ks_t <- c(0.10, 0.20, 0.30, 0.40, 0.50)
+    get_tk <- function(mod, kv, col) {
+      d_topk[[col]][d_topk$modelo == mod & abs(d_topk$k - kv) < 1e-9][1L]
+    }
+    filas <- lapply(ks_t, function(kv) {
+      data.frame(
+        top_k = sprintf("%d%%", round(100 * kv)),
+        lgb_prec = sprintf("%.1f%% [%.1f%%, %.1f%%]",
+                           100 * get_tk("lightgbm", kv, "precision"),
+                           100 * get_tk("lightgbm", kv, "precision_ic95_inf"),
+                           100 * get_tk("lightgbm", kv, "precision_ic95_sup")),
+        lgb_cob = fmt_p(get_tk("lightgbm", kv, "cobertura"), 1),
+        lift = sprintf("%.2fx", get_tk("lightgbm", kv, "lift")),
+        en_prec = fmt_p(get_tk("elasticnet", kv, "precision"), 1),
+        en_cob = fmt_p(get_tk("elasticnet", kv, "cobertura"), 1),
+        stringsAsFactors = FALSE
+      )
+    })
+    df <- do.call(rbind, filas)
+    mk_react(df, page_size = 6L, searchable = FALSE, columns = list(
+      top_k = reactable::colDef(name = "Top-k"),
+      lgb_prec = reactable::colDef(name = "LightGBM Precisión [IC 95%]", align = "right"),
+      lgb_cob = reactable::colDef(name = "LightGBM Cobertura", align = "right"),
+      lift = reactable::colDef(name = "Lift", align = "right"),
+      en_prec = reactable::colDef(name = "ElasticNet Precisión", align = "right"),
+      en_cob = reactable::colDef(name = "ElasticNet Cobertura", align = "right")
+    ))
+  })
+
   output$tab_pareadas <- reactable::renderReactable({
     df <- data.frame(
       mod_a = fmt_modelo_comp(d_cmp$modelo_a),
@@ -1234,7 +1271,7 @@ server <- function(input, output, session) {
                        d_cmp$metrica),
       delta = sprintf("%+.4f", d_cmp$delta_media),
       ic95 = sprintf("[%+.4f, %+.4f]", d_cmp$ic95_inf, d_cmp$ic95_sup),
-      sig = ifelse(d_cmp$significativo_95, "Sí (p < 0.05)", "Empate"),
+      sig = ifelse(d_cmp$significativo_95, "Sí (p < 0.05)", "Sin dif. sig."),
       stringsAsFactors = FALSE
     )
     mk_react(df, page_size = 10L, columns = list(
@@ -1257,7 +1294,7 @@ server <- function(input, output, session) {
       sens = sprintf("%.4f", d_del$est_sens2023),
       delta = sprintf("%+.4f", d_del$delta_sens_menos_princ),
       ic95 = sprintf("[%+.4f, %+.4f]", d_del$ic95_inf, d_del$ic95_sup),
-      sig = ifelse(d_del$diferencia_sig_95, "Sí (p < 0.05)", "Empate"),
+      sig = ifelse(d_del$diferencia_sig_95, "Sí (p < 0.05)", "Sin dif. sig."),
       stringsAsFactors = FALSE
     )
     mk_react(df, page_size = 10L, columns = list(
@@ -1626,6 +1663,10 @@ server <- function(input, output, session) {
   output$dl_sub <- shiny::downloadHandler(
     filename = function() "ena_subgrupos_test2025.csv",
     content = function(file) utils::write.csv(d_sub, file, row.names = FALSE)
+  )
+  output$dl_topk <- shiny::downloadHandler(
+    filename = function() "ena_focalizacion_topk_test2025.csv",
+    content = function(file) utils::write.csv(d_topk, file, row.names = FALSE)
   )
 }
 

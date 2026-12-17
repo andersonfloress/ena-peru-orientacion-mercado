@@ -1,6 +1,6 @@
 # Predicción *Ex-Ante* e Interpretabilidad de la Orientación al Mercado Agrícola en el Perú: Evidencia de la ENA (2015–2025)
 
-**Autores:** Anderson Brian Flores Suaña · Harrison Capia Tintaya · Danny Christian Lopez Pajsi  
+**Autores:** Anderson Brian Flores Suaña · Harrison Capia Tintaya  
 **Afiliación:** Facultad de Ingeniería Estadística e Informática (FINESI), Universidad Nacional del Altiplano de Puno, Perú  
 **Stack reproducible:** `R 4.6.1` · `renv` · `targets` (57 objetivos) · `DuckDB` · `LightGBM` · `XGBoost` · `ElasticNet` · `TreeSHAP (shapviz)` · `Quarto` · `Shiny (bslib)` · `testthat`
 
@@ -205,7 +205,7 @@ Si utilizas este código, metodología o dashboard en una investigación o traba
 
 ```bibtex
 @misc{flores2026ena_mercado,
-  author       = {Flores Suaña, Anderson Brian and Capia Tintaya, Harrison and Lopez Pajsi, Danny Christian},
+  author       = {Flores Suaña, Anderson Brian and Capia Tintaya, Harrison},
   title        = {Predicción Ex-Ante e Interpretabilidad de la Orientación al Mercado Agrícola en el Perú: Evidencia de la ENA (2015--2025) con Gradient Boosting y TreeSHAP},
   year         = {2026},
   institution  = {Facultad de Ingeniería Estadística e Informática, Universidad Nacional del Altiplano de Puno}
